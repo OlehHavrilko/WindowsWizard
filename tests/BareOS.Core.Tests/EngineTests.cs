@@ -41,6 +41,9 @@ public class EngineTests
         public IReadOnlyList<Baseline> LoadBaselines() => b == null ? Array.Empty<Baseline>() : new[] { b };
         public void SaveReport(Report r) { }
         public void SaveJournalLine(string runId, ReportEntry e) { }
+        public Report? LoadReport(string runId) => null;
+        public Report? LoadLatestReport() => null;
+        public IReadOnlyList<Report> LoadReports() => Array.Empty<Report>();
     }
 
     [Fact]

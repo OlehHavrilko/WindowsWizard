@@ -78,6 +78,22 @@ public interface ICleanupAccess
     void Temp();
 }
 
+/// <summary>Состояние одного инварианта (SAFETY §1, F-07): Id и каноническая строка значения.
+/// Absent — компонента не было до прогона (проверка неприменима, n/a); префикс "unknown:" — прочитать не удалось.</summary>
+public sealed record InvariantState(string Id, string Value)
+{
+    public const string Absent = "<absent>";
+    public const string UnknownPrefix = "unknown:";
+    public bool IsUnknown => Value.StartsWith(UnknownPrefix, StringComparison.Ordinal);
+}
+
+/// <summary>Чтение инвариантов: Secure Boot, TPM, VBS/HVCI, гипервизор, WSL, Store, Xbox-стек,
+/// Windows Update, Defender, Docker, драйверы. Только чтение; Windows-реализация — InvariantsProbe, в тестах — фейк.</summary>
+public interface IInvariantsProbe
+{
+    IReadOnlyList<InvariantState> Read();
+}
+
 /// <summary>Состояние файла: существует ли, SHA-256 содержимого (в верхнем регистре), путь резервной копии (только в baseline).</summary>
 public sealed record FileState(bool Exists, string? Sha256 = null, string? BackupPath = null);
 
@@ -104,8 +120,9 @@ public interface IPolicyWriter
 }
 
 /// <summary>Среда выполнения: всё, что трогает систему. Tasks и Policy необязательны
-/// (null => действия task недоступны / обход UCPD через групповую политику недоступен).</summary>
-public sealed record EngineEnv(IRegistryAccess Registry, IServiceAccess Services, Func<DateTimeOffset> Now, ITaskAccess? Tasks = null, IPolicyWriter? Policy = null, IAppxAccess? Appx = null, IFileAccess? Files = null, IFeatureAccess? Features = null, ICleanupAccess? Cleanup = null);
+/// (null => действия task недоступны / обход UCPD через групповую политику недоступен).
+/// Invariants необязателен: null => apply не снимает инварианты, verify их не проверяет.</summary>
+public sealed record EngineEnv(IRegistryAccess Registry, IServiceAccess Services, Func<DateTimeOffset> Now, ITaskAccess? Tasks = null, IPolicyWriter? Policy = null, IAppxAccess? Appx = null, IFileAccess? Files = null, IFeatureAccess? Features = null, ICleanupAccess? Cleanup = null, IInvariantsProbe? Invariants = null);
 
 // ===== Декларативное описание твика =====
 
@@ -176,7 +193,9 @@ public sealed record Plan(string FormatVersion, string RunId, DateTimeOffset Cre
 public sealed record BaselineEntry(string TweakId, string ActionId, RegValue? Registry, ServiceState? Service, TaskState? Task = null, bool? KeyExisted = null, string? AppxPackages = null, FileState? File = null, FeatureState? Feature = null);
 /// <param name="IsRevertMarker">Снимок, записанный после успешного отката: состояние целей после revert. Граница истории —
 /// PickBaseline не заглядывает за него, поэтому уже откатанный apply не «воскресает» при следующем откате.</param>
-public sealed record Baseline(string FormatVersion, string BaselineId, DateTimeOffset CreatedAt, IReadOnlyList<BaselineEntry> Entries, bool IsRevertMarker = false);
+/// <param name="Invariants">Снимок инвариантов до первой записи (F-07). null — движок работал без IInvariantsProbe
+/// или baseline старой версии формата; verify в этом случае даёт Unknown (приёмку блокирует).</param>
+public sealed record Baseline(string FormatVersion, string BaselineId, DateTimeOffset CreatedAt, IReadOnlyList<BaselineEntry> Entries, bool IsRevertMarker = false, IReadOnlyList<InvariantState>? Invariants = null);
 
 /// <summary>Запись журнала/отчёта: статус + доказательство (значение до/после/ожидаемое).</summary>
 public sealed record ReportEntry(string TweakId, string ActionId, ActionStatus Status, string Before, string After, string Expected, string? Error = null);
@@ -198,6 +217,10 @@ public interface IRunStore
     IReadOnlyList<Baseline> LoadBaselines();   // по возрастанию CreatedAt
     void SaveReport(Report report);
     void SaveJournalLine(string runId, ReportEntry entry);   // append перед/после каждого действия
+    Report? LoadReport(string runId);
+    Report? LoadLatestReport();
+    /// <summary>Все отчёты по возрастанию At: манифест для Drift Guard (F-05).</summary>
+    IReadOnlyList<Report> LoadReports();
 }
 
 // ===== Движок =====
@@ -206,6 +229,22 @@ public interface ITweakEngine
 {
     Plan Plan(IReadOnlyList<Tweak> tweaks);                          // только чтение
     Report Apply(IReadOnlyList<Tweak> tweaks);                       // baseline -> preflight -> применение -> verify каждого шага
-    Report Verify(IReadOnlyList<Tweak> tweaks);                      // текущее == ожидаемое
+    Report Verify(IReadOnlyList<Tweak> tweaks, bool checkInvariants = false);   // текущее == ожидаемое; checkInvariants — плюс инварианты SAFETY §1 (F-07)
+    Report VerifyInvariants();                                       // только инварианты, без карточек
     Report Revert(IReadOnlyList<Tweak> tweaks);                      // по baseline (последний снимок цели до её изменения), в обратном порядке; 3-way: текущее/baseline/ожидаемое, иначе Conflict
+    /// <summary>Drift Guard (F-05): сверка текущего состояния с манифестом последнего apply. Только чтение;
+    /// переприменение возвращённого — отдельный Apply по DriftedTweakIds, с явного подтверждения.</summary>
+    DriftReport Drift(IReadOnlyList<Tweak> catalog);
+}
+
+// ===== Drift Guard (F-05) =====
+
+public enum DriftStatus { Ok, Drifted, Unknown, NotApplicable }
+public sealed record DriftEntry(string TweakId, string ActionId, string Target, string Expected, string Current, DriftStatus Status, string? Note = null);
+/// <summary>Результат сверки с манифестом последнего apply: Drifted — система вернула значение (обновление, стороннее ПО),
+/// Ok — на месте, NotApplicable — сверка неприменима (очистка, откат, нет apply), Unknown — сверить нельзя (карточка удалена).</summary>
+public sealed record DriftReport(string FormatVersion, string RunId, string SourceRunId, DateTimeOffset At, IReadOnlyList<DriftEntry> Entries)
+{
+    public bool Ok => Entries.All(e => e.Status is DriftStatus.Ok or DriftStatus.NotApplicable);
+    public IReadOnlyList<string> DriftedTweakIds => Entries.Where(e => e.Status == DriftStatus.Drifted).Select(e => e.TweakId).Distinct().ToList();
 }

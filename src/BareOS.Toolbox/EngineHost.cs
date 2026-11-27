@@ -53,11 +53,16 @@ public sealed class EngineHost
     /// <summary>Без отката: Appx (вернуть только из Store/winget, D-033) и одноразовая очистка cleanup (D-035).</summary>
     public static bool IsIrreversible(Tweak t) => t.Actions.Count > 0 && t.Actions.All(a => a.Appx != null || a.Cleanup != null);
 
-    private TweakEngine NewEngine(IRunStore store)
+    /// <summary>invariants: снимок/проверка инвариантов (F-07) — тяжёлое чтение (PowerShell, DISM, pnputil),
+    /// поэтому включается только для явных проверок и переприменения, не для каждого переключателя.</summary>
+    private TweakEngine NewEngine(IRunStore store, bool invariants = false)
     {
         var registry = new RegistryAccess();
-        var env = new EngineEnv(registry, new ServiceAccess(), () => DateTimeOffset.Now, new TaskAccess(), new PolicyRegistryWriter(registry), new AppxAccess(),
-            Features: new FeatureAccess(), Cleanup: new CleanupAccess());
+        var services = new ServiceAccess();
+        var features = new FeatureAccess();
+        var env = new EngineEnv(registry, services, () => DateTimeOffset.Now, new TaskAccess(), new PolicyRegistryWriter(registry), new AppxAccess(),
+            Features: features, Cleanup: new CleanupAccess(),
+            Invariants: invariants ? new InvariantsProbe(registry, services, features) : null);
         var runId = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..4];
         return new TweakEngine(env, store, runId);
     }
@@ -101,6 +106,48 @@ public sealed class EngineHost
     }
 
     public Report? LastReport() => new JsonRunStore(DataDir).LoadLatestReport();
+
+    // ----- Drift Guard (F-05) и инварианты (F-07) -----
+
+    /// <summary>Сверка с манифестом последнего apply: что система вернула после обновления. Только чтение.</summary>
+    public DriftReport CheckDrift()
+    {
+        lock (_gate)
+        {
+            var engine = NewEngine(new NullRunStore(new JsonRunStore(DataDir)));
+            return engine.Drift(Tweaks);
+        }
+    }
+
+    /// <summary>Переприменение только возвращённого системой (подтверждение — в UI). null — дрейфа нет.</summary>
+    public Report? ReapplyDrifted()
+    {
+        lock (_gate)
+        {
+            var store = new JsonRunStore(DataDir);
+            store.SecureRoot();
+            if (!RunLock.TryAcquire(DataDir, out var lk, out var holder))
+                throw new InvalidOperationException($"Другой прогон уже выполняется ({holder}).");
+            using (lk)
+            {
+                var engine = NewEngine(store, invariants: true);
+                var drift = engine.Drift(Tweaks);
+                var ids = drift.DriftedTweakIds.ToHashSet(StringComparer.Ordinal);
+                var subset = Tweaks.Where(t => ids.Contains(t.Id)).ToList();
+                return subset.Count == 0 ? null : engine.Apply(subset);
+            }
+        }
+    }
+
+    /// <summary>Инварианты SAFETY §1: Secure Boot, TPM, VBS, WSL, Store, Xbox, Defender, Windows Update, драйверы.</summary>
+    public Report VerifyInvariants()
+    {
+        lock (_gate)
+        {
+            var engine = NewEngine(new NullRunStore(new JsonRunStore(DataDir)), invariants: true);
+            return engine.VerifyInvariants();
+        }
+    }
 
     // ----- Proof Report -----
     public string BeforePath => Path.Combine(ProofDir, "before.json");

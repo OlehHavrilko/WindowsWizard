@@ -218,6 +218,22 @@ public sealed class MemStore : IRunStore
     public IReadOnlyList<Baseline> LoadBaselines() => Baselines.ToList();
     public void SaveReport(Report r) => Reports.Add(r);
     public void SaveJournalLine(string runId, ReportEntry e) => Journal.Add(e);
+    public Report? LoadReport(string runId) => Reports.LastOrDefault(r => r.RunId == runId);
+    public Report? LoadLatestReport() => Reports.OrderBy(r => r.At).LastOrDefault();
+    public IReadOnlyList<Report> LoadReports() => Reports.OrderBy(r => r.At).ToList();
+}
+
+/// <summary>Фейковые инварианты (F-07): список состояний меняется тестом («система обновила Windows»).
+/// Throw моделирует сбой чтения целиком; Unknown-значения моделируют «нет прав администратора».</summary>
+public sealed class FakeInvariantsProbe : IInvariantsProbe
+{
+    public List<InvariantState> States = new();
+    public bool Throw;
+    public IReadOnlyList<InvariantState> Read()
+    {
+        if (Throw) throw new IOException("injected invariants probe failure");
+        return States.ToList();
+    }
 }
 
 public sealed class Rig
@@ -237,6 +253,9 @@ public sealed class Rig
     /// блокировка остаётся BlockedByOS, как до D-031.</summary>
     public FakePolicyWriter? Policy;
 
+    /// <summary>Инварианты (F-07). Null в большинстве тестов: apply их не снимает, verify не проверяет.</summary>
+    public FakeInvariantsProbe? Invariants;
+
     private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private readonly IRunStore _store;
 
@@ -247,7 +266,7 @@ public sealed class Rig
     }
 
     private ITweakEngine Make(string runId)
-        => new TweakEngine(new EngineEnv(Reg, Svc, () => _now, Tasks, Policy, Appx, Files, Features, Cleanup), _store, runId);
+        => new TweakEngine(new EngineEnv(Reg, Svc, () => _now, Tasks, Policy, Appx, Files, Features, Cleanup, Invariants), _store, runId);
 
     /// <summary>Новый прогон (новый процесс bareos) на том же хранилище и той же «системе», на минуту позже.</summary>
     public ITweakEngine NextRun(string runId)
@@ -260,6 +279,14 @@ public sealed class Rig
     public Rig WithPolicy()
     {
         Policy = new FakePolicyWriter(Reg);
+        Engine = Make("run1");
+        return this;
+    }
+
+    /// <summary>Включает инварианты (F-07) и пересоздаёт Engine с тем же runId.</summary>
+    public Rig WithInvariants(params InvariantState[] states)
+    {
+        Invariants = new FakeInvariantsProbe { States = states.ToList() };
         Engine = Make("run1");
         return this;
     }

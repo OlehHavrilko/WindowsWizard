@@ -30,6 +30,7 @@
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
         <RadioButton x:Name="TabParams" Style="{StaticResource TabBtn}" Content="Параметры" IsChecked="True" Checked="Tab_Checked" />
         <RadioButton x:Name="TabProof" Style="{StaticResource TabBtn}" Content="Proof Report" Checked="Tab_Checked" />
+        <RadioButton x:Name="TabDrift" Style="{StaticResource TabBtn}" Content="Дрейф" Checked="Tab_Checked" />
         <RadioButton x:Name="TabLog" Style="{StaticResource TabBtn}" Content="Журнал" Checked="Tab_Checked" />
       </StackPanel>
     </Grid>
@@ -146,6 +147,58 @@
                         </Style>
                       </TextBlock.Style>
                     </TextBlock>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- ===== Дрейф и инварианты ===== -->
+      <Grid x:Name="PaneDrift" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+          <Button x:Name="BtnDrift" Style="{StaticResource Btn}" Content="Проверить дрейф" Click="DriftCheck_Click" />
+          <Button x:Name="BtnDriftReapply" Style="{StaticResource BtnPrimary}" Content="Переприменить возвращённое" Click="DriftReapply_Click" />
+          <Button x:Name="BtnInvariants" Style="{StaticResource Btn}" Content="Проверить инварианты" Click="Invariants_Click" />
+        </StackPanel>
+        <TextBlock x:Name="DriftSummary" Grid.Row="1" Foreground="{StaticResource Stone}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Drift Guard сверяет систему с последним применением: что вернула Windows после обновления. Инварианты — то, что Bare OS не трогает: Defender, Windows Update, WSL2, Store, Secure Boot, TPM." />
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="DriftList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{StaticResource Slate}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4" Padding="16,10" Margin="0,0,0,6">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="130" />
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="170" />
+                      <ColumnDefinition Width="170" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Status}" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="{StaticResource Stone}" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Bad}" Value="True">
+                              <Setter Property="Foreground" Value="{StaticResource Hex}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Warn}" Value="True">
+                              <Setter Property="Foreground" Value="{StaticResource Ember}" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Grid.Column="1" Text="{Binding Tweak}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding Expected}" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource Stone}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{Binding Current}" FontFamily="{StaticResource MonoFont}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0,0,0" />
                   </Grid>
                 </Border>
               </DataTemplate>

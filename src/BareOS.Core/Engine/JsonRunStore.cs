@@ -150,6 +150,23 @@ public sealed class JsonRunStore : IRunStore
         return best;
     }
 
+    /// <summary>Все отчёты по возрастанию At; битый report.json пропускается (как битый baseline).</summary>
+    public IReadOnlyList<Report> LoadReports()
+    {
+        if (!Directory.Exists(_root)) return Array.Empty<Report>();
+        var list = new List<Report>();
+        foreach (var d in Directory.EnumerateDirectories(_root))
+        {
+            var f = Path.Combine(d, "report.json");
+            if (!File.Exists(f)) continue;
+            Report? r = null;
+            try { r = JsonSerializer.Deserialize<Report>(File.ReadAllText(f), EngineJson.Options); }
+            catch (JsonException) { }
+            if (r?.Entries != null) list.Add(r);
+        }
+        return list.OrderBy(r => r.At).ToList();
+    }
+
     private static void AtomicWrite(string path, string content)
     {
         var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

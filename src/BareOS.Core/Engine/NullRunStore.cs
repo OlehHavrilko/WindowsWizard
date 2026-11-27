@@ -10,4 +10,7 @@ public sealed class NullRunStore : IRunStore
     public IReadOnlyList<Baseline> LoadBaselines() => _inner.LoadBaselines();
     public void SaveReport(Report report) { }
     public void SaveJournalLine(string runId, ReportEntry entry) { }
+    public Report? LoadReport(string runId) => _inner.LoadReport(runId);
+    public Report? LoadLatestReport() => _inner.LoadLatestReport();
+    public IReadOnlyList<Report> LoadReports() => _inner.LoadReports();
 }

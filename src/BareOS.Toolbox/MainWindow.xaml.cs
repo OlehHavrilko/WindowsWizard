@@ -65,6 +65,7 @@ public partial class MainWindow : Window
     private void SetBusyUi(bool busy)
     {
         BtnApplyAll.IsEnabled = BtnRevertAll.IsEnabled = BtnRefresh.IsEnabled = !busy;
+        BtnDrift.IsEnabled = BtnDriftReapply.IsEnabled = BtnInvariants.IsEnabled = !busy;
         List.IsEnabled = !busy;
     }
 
@@ -104,6 +105,7 @@ public partial class MainWindow : Window
         if (PaneParams is null) return;
         PaneParams.Visibility = TabParams.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PaneProof.Visibility = TabProof.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PaneDrift.Visibility = TabDrift.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PaneLog.Visibility = TabLog.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -197,5 +199,76 @@ public partial class MainWindow : Window
         if (_host is null) return;
         if (!File.Exists(_host.HtmlPath)) { MessageBox.Show("HTML-отчёта ещё нет: сделайте замер «после».", "Bare OS Toolbox"); return; }
         Process.Start(new ProcessStartInfo(_host.HtmlPath) { UseShellExecute = true });
+    }
+
+    // ---------- Дрейф и инварианты ----------
+    private async void DriftCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (_host is null) return;
+        DriftReport? d = null;
+        await RunBusy("Сверка с последним применением…", () => d = _host.CheckDrift());
+        if (d is null) return;
+        ShowDrift(d);
+        Log($"Дрейф: возвращено {d.Entries.Count(x => x.Status == DriftStatus.Drifted)}, на месте {d.Entries.Count(x => x.Status == DriftStatus.Ok)} (манифест {(d.SourceRunId == "" ? "отсутствует" : d.SourceRunId)})");
+        SetStatus(d.Ok ? "Дрейфа нет" : "Есть возвращённые системой параметры");
+    }
+
+    private void ShowDrift(DriftReport d)
+    {
+        DriftList.ItemsSource = d.Entries.Select(x => new DriftLine(
+            x.Status switch { DriftStatus.Ok => "на месте", DriftStatus.Drifted => "возвращено", DriftStatus.NotApplicable => "н/п", _ => "неизвестно" },
+            x.TweakId == "" ? x.ActionId : $"{x.TweakId}/{x.ActionId}" + (x.Note is null ? "" : " — " + x.Note),
+            x.Expected, x.Current,
+            Bad: x.Status == DriftStatus.Drifted, Warn: x.Status == DriftStatus.Unknown)).ToList();
+        DriftSummary.Text = d.Ok
+            ? $"Сверка с прогоном {(d.SourceRunId == "" ? "—" : d.SourceRunId)}: расхождений нет. Проверено записей: {d.Entries.Count}."
+            : $"Сверка с прогоном {d.SourceRunId}: система вернула {d.Entries.Count(x => x.Status == DriftStatus.Drifted)} записей. «Переприменить возвращённое» применит только их.";
+    }
+
+    private async void DriftReapply_Click(object sender, RoutedEventArgs e)
+    {
+        if (_host is null) return;
+        DriftReport? d = null;
+        await RunBusy("Сверка с последним применением…", () => d = _host.CheckDrift());
+        if (d is null) return;
+        ShowDrift(d);
+        var ids = d.DriftedTweakIds;
+        if (ids.Count == 0) { SetStatus("Дрейфа нет: переприменять нечего"); return; }
+        var appx = _host.Tweaks.Where(t => ids.Contains(t.Id) && EngineHost.IsIrreversible(t)).ToList();
+        var msg = $"Система вернула {ids.Count} параметр(ов):\n" + string.Join("\n", ids.Select(id => "• " + id));
+        if (appx.Count > 0) msg += $"\n\nИз них {appx.Count} снова удаляют приложения без возможности отката (вернуть можно только из Store или winget).";
+        if (MessageBox.Show(msg + "\n\nПереприменить?", "Bare OS Toolbox", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Report? report = null;
+        await RunBusy($"Переприменение: {ids.Count} параметр(ов)…", () => report = _host.ReapplyDrifted());
+        if (report is null) { SetStatus("Дрейфа нет: переприменять нечего"); return; }
+        LogReport("Переприменение", report);
+        await RefreshAsync();
+    }
+
+    private async void Invariants_Click(object sender, RoutedEventArgs e)
+    {
+        if (_host is null) return;
+        Report? r = null;
+        await RunBusy("Проверка инвариантов (Secure Boot, TPM, VBS, WSL, Store, Defender)…", () => r = _host.VerifyInvariants());
+        if (r is null) return;
+        DriftList.ItemsSource = r.Entries.Select(x => new DriftLine(
+            x.Status switch { ActionStatus.Verified => "сохранён", ActionStatus.Mismatch => "ИЗМЕНЁН", ActionStatus.Skipped => "н/п", _ => "неизвестно" },
+            x.ActionId + (x.Error is null ? "" : " — " + x.Error),
+            x.Before, x.After,
+            Bad: x.Status == ActionStatus.Mismatch, Warn: x.Status == ActionStatus.Unknown)).ToList();
+        int bad = r.Entries.Count(x => x.Status == ActionStatus.Mismatch), unknown = r.Entries.Count(x => x.Status == ActionStatus.Unknown);
+        DriftSummary.Text = bad == 0 && unknown == 0
+            ? $"Инварианты сохранены ({r.Entries.Count(x => x.Status == ActionStatus.Verified)} проверено). То, что Bare OS не трогает, осталось на месте."
+            : $"Инварианты: изменено {bad}, не определено {unknown}. Изменение — провал прогона (SAFETY §1); «неизвестно» требует прав администратора или свежего apply этой версией движка.";
+        LogReport("Инварианты", r);
+        SetStatus(bad == 0 && unknown == 0 ? "Инварианты сохранены" : "Инварианты: есть проблемы");
+    }
+
+    private void LogReport(string verb, Report report)
+    {
+        var bad = report.Entries.Where(x => !(x.Status is ActionStatus.Applied or ActionStatus.AlreadyApplied or ActionStatus.Verified
+            or ActionStatus.Reverted or ActionStatus.NothingToRevert or ActionStatus.Skipped or ActionStatus.BlockedByOS)).ToList();
+        Log($"{verb}: {report.Entries.Count} записей, проблем: {bad.Count} (прогон {report.RunId})");
+        foreach (var b in bad) Log($"  ! {b.TweakId}/{b.ActionId}: {b.Status} {b.Error}");
     }
 }

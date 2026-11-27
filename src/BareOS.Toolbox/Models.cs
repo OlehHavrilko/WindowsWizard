@@ -67,3 +67,6 @@ public sealed class TweakItem : Notify
 }
 
 public sealed record ProofLine(string Title, string Before, string After, string Delta, bool Improved, bool Worse);
+
+/// <summary>Строка вкладки «Дрейф»: результат Drift Guard или проверки инвариантов.</summary>
+public sealed record DriftLine(string Status, string Tweak, string Expected, string Current, bool Bad, bool Warn);

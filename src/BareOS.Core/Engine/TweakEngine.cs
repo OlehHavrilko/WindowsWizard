@@ -180,7 +180,9 @@ public sealed class TweakEngine : ITweakEngine
             var be = new List<BaselineEntry>();
             foreach (var (t, a) in actions)
                 be.Add(Capture(t.Id, a));
-            _store.SaveBaseline(new Baseline(FormatVersion, _runId, _env.Now(), be)); // хранилище пишется
+            // Инварианты (F-07) снимаются до первой записи; сбой чтения = стоп preflight, как для baseline.
+            var inv = _env.Invariants?.Read();
+            _store.SaveBaseline(new Baseline(FormatVersion, _runId, _env.Now(), be, Invariants: inv)); // хранилище пишется
         }
         catch (Exception ex)
         {
@@ -276,7 +278,7 @@ public sealed class TweakEngine : ITweakEngine
     }
 
     // ---------- Verify ----------
-    public Report Verify(IReadOnlyList<Tweak> tweaks)
+    public Report Verify(IReadOnlyList<Tweak> tweaks, bool checkInvariants = false)
     {
         var entries = new List<ReportEntry>();
         foreach (var t in tweaks)
@@ -297,7 +299,126 @@ public sealed class TweakEngine : ITweakEngine
                         ?? new ReportEntry(t.Id, a.Id, ActionStatus.Mismatch, cur, cur, expected, ex.Message));
                 }
             }
+        if (checkInvariants) entries.AddRange(InvariantEntries());
         return Finish("verify", entries);
+    }
+
+    public Report VerifyInvariants() => Finish("invariants", InvariantEntries());
+
+    // ---------- Инварианты (F-07, SAFETY §1) ----------
+    /// <summary>Сравнение текущих инвариантов со снимком последнего apply. Отсутствие компонента до прогона — n/a;
+    /// изменение присутствовавшего — Mismatch (провал прогона); неопределённость — Unknown (блокирует приёмку, VERIFICATION §9).</summary>
+    private List<ReportEntry> InvariantEntries()
+    {
+        var entries = new List<ReportEntry>();
+        if (_env.Invariants is null)
+        {
+            entries.Add(new ReportEntry("invariants", "probe", ActionStatus.Skipped, "", "", "", "Проверка инвариантов не настроена (IInvariantsProbe)"));
+            return entries;
+        }
+        IReadOnlyList<InvariantState> cur;
+        try { cur = _env.Invariants.Read(); }
+        catch (Exception ex)
+        {
+            entries.Add(new ReportEntry("invariants", "probe", ActionStatus.Unknown, "", "", "", "Инварианты не прочитаны: " + ex.Message));
+            return entries;
+        }
+        IReadOnlyList<InvariantState>? prior = null;
+        try { prior = _store.LoadBaselines().LastOrDefault(b => b.Invariants != null)?.Invariants; }
+        catch (Exception) { /* хранилище не читается — prior-state нет, проверки дадут Unknown */ }
+        if (prior is null)
+        {
+            foreach (var c in cur)
+                entries.Add(new ReportEntry("invariants", c.Id, ActionStatus.Unknown, "", c.Value, "", "Нет prior-state: apply не снимал инварианты (нужен прогон этой версией движка)"));
+            return entries;
+        }
+        foreach (var p in prior)
+        {
+            var c = cur.FirstOrDefault(x => x.Id == p.Id);
+            string actual = c?.Value ?? InvariantState.UnknownPrefix + " нет данных";
+            ReportEntry res;
+            if (p.Value == InvariantState.Absent)
+                res = new ReportEntry("invariants", p.Id, ActionStatus.Skipped, p.Value, actual, p.Value, "Не было до прогона: проверка неприменима (n/a)");
+            else if (p.IsUnknown || c is null || c.IsUnknown)
+                res = new ReportEntry("invariants", p.Id, ActionStatus.Unknown, p.Value, actual, p.Value, "Состояние не определено (нет прав администратора или компонент недоступен)");
+            else if (string.Equals(p.Value, actual, StringComparison.Ordinal))
+                res = new ReportEntry("invariants", p.Id, ActionStatus.Verified, p.Value, actual, p.Value);
+            else
+                res = new ReportEntry("invariants", p.Id, ActionStatus.Mismatch, p.Value, actual, p.Value, "Инвариант изменился (SAFETY §1): провал прогона");
+            entries.Add(res);
+        }
+        return entries;
+    }
+
+    // ---------- Drift Guard (F-05) ----------
+    /// <summary>Сверка текущего состояния с манифестом последнего apply: что система вернула после обновления.
+    /// Ничего не меняет. Если после apply был revert — сверка не нужна. Переприменение — отдельный Apply
+    /// по DriftedTweakIds с явного подтверждения (CLI: drift --reapply).</summary>
+    public DriftReport Drift(IReadOnlyList<Tweak> catalog)
+    {
+        var entries = new List<DriftEntry>();
+        IReadOnlyList<Report> reports;
+        try { reports = _store.LoadReports(); }
+        catch (Exception ex)
+        {
+            entries.Add(new DriftEntry("", "manifest", "", "", "", DriftStatus.Unknown, "Хранилище прогонов не читается: " + ex.Message));
+            return FinishDrift("", entries);
+        }
+        var manifest = reports.LastOrDefault(r => r.Command == "apply");
+        if (manifest is null)
+        {
+            entries.Add(new DriftEntry("", "manifest", "", "", "", DriftStatus.NotApplicable, "Прогон apply не найден: сверять нечего"));
+            return FinishDrift("", entries);
+        }
+        var reverted = reports.FirstOrDefault(r => r.Command == "revert" && r.At > manifest.At);
+        if (reverted is not null)
+        {
+            entries.Add(new DriftEntry("", "manifest", "", "", "", DriftStatus.NotApplicable, $"Применение откатано прогоном {reverted.RunId}: сверка не нужна"));
+            return FinishDrift(manifest.RunId, entries);
+        }
+        foreach (var me in manifest.Entries.Where(e => e.Status is ActionStatus.Applied or ActionStatus.AlreadyApplied))
+        {
+            var t = catalog.FirstOrDefault(x => x.Id == me.TweakId);
+            var a = t?.Actions.FirstOrDefault(x => x.Id == me.ActionId);
+            if (t is null || a is null)
+            {
+                entries.Add(new DriftEntry(me.TweakId, me.ActionId, "", me.Expected, "", DriftStatus.Unknown, "Карточка или действие удалены из каталога: сверка невозможна"));
+                continue;
+            }
+            if (a.Cleanup != null)
+            {
+                entries.Add(new DriftEntry(t.Id, a.Id, TargetOf(a), me.Expected, "", DriftStatus.NotApplicable, "Одноразовая очистка (D-035): дрейф неприменим"));
+                continue;
+            }
+            string cur;
+            bool matches;
+            try
+            {
+                cur = CurrentStr(a);
+                matches = MatchesExpected(a);
+            }
+            catch (Exception ex)
+            {
+                var blocked = a.Registry != null && UcpdGuard.IsBlockedByOs(_env.Services, a.Registry.Path, a.Registry.Name, ex);
+                entries.Add(new DriftEntry(t.Id, a.Id, TargetOf(a), me.Expected, "", blocked ? DriftStatus.NotApplicable : DriftStatus.Unknown,
+                    blocked ? UcpdGuard.Reason : "Проверка недоступна: " + ex.Message));
+                continue;
+            }
+            entries.Add(new DriftEntry(t.Id, a.Id, TargetOf(a), me.Expected, cur, matches ? DriftStatus.Ok : DriftStatus.Drifted,
+                matches ? null : "Система вернула значение (обновление Windows или стороннее ПО)"));
+        }
+        return FinishDrift(manifest.RunId, entries);
+    }
+
+    private DriftReport FinishDrift(string sourceRunId, List<DriftEntry> entries)
+    {
+        var d = new DriftReport(FormatVersion, _runId, sourceRunId, _env.Now(), entries);
+        // Отчёт в том же формате, что apply/verify: Drifted = Mismatch (код выхода 1), Unknown блокирует приёмку.
+        var mapped = entries.Select(e => new ReportEntry(e.TweakId, e.ActionId,
+            e.Status switch { DriftStatus.Ok => ActionStatus.Verified, DriftStatus.Drifted => ActionStatus.Mismatch, DriftStatus.Unknown => ActionStatus.Unknown, _ => ActionStatus.Skipped },
+            "", e.Current, e.Expected, e.Note)).ToList();
+        try { _store.SaveReport(new Report(FormatVersion, _runId, "drift", _env.Now(), mapped)); } catch { }
+        return d;
     }
 
     // ---------- Revert ----------
