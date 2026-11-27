@@ -124,11 +124,14 @@ Playbook/
 
 | Фаза | Файл | Содержимое | Этап |
 |---|---|---|---|
-| 0 | `00-engine.yml` | копирование `bareos.exe` в `%ProgramData%\BareOS\bin\`, проверка подписи и SHA-256 | live / OOBE |
-| 1 | `10-plan.yml` | `bareos plan --preset <пресет> --options <из FeaturePages>`; отказ — остановка | live / OOBE |
-| 2 | `20-apply.yml` | `bareos apply --plan <план>` | live / OOBE |
-| 3 | `30-ame.yml` | декларативные действия AME, которые движок не выполняет (если есть) | по карточке |
-| 4 | `90-report.yml` | `bareos verify` + `bareos report` | live / OOBE |
+| 01 | `01-toolbox.yml` | установка Toolbox и ярлыков (`install-toolbox.cmd`) | live / OOBE |
+| 05 | `05-measure-before.yml` | `bareos measure --label before` | live / OOBE |
+| 10 | `10-plan.yml` | `bareos plan`; отказ — остановка | live / OOBE |
+| 20 | `20-apply.yml` | `bareos apply` | live / OOBE |
+| 90 | `90-verify.yml` | `bareos verify` (карточки + инварианты, D-037) | live / OOBE |
+| 95 | `95-proof.yml` | `bareos measure --label after` + `bareos proof` | live / OOBE |
+
+Все подключения `!task` и динамические действия помечены `iso: false` (D-039): на injection ничего не исполняется, на OOBE `bareos-run.cmd` добавляет `--oobe` (HKCU → HKDU). Опции FeaturePages появятся в v0.4.
 
 Injection для твиков не используется (D-023): на OOBE движок снимает исходное состояние живой системы. Injection остаётся только для того, что AME делает сам: `<ISO><DisableBitLocker>` (D-003), кэш загрузок, подмена OOBE.
 

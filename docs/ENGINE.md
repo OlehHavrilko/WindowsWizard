@@ -23,6 +23,7 @@ bareos <plan|apply|verify|revert|drift|report|validate|measure|proof> [--catalog
 - `--only` — только перечисленные id твиков (в т. ч. `proposed`; без `--only` применяются `accepted`/`verified`).
 - `--json` — отчёт в JSON; иначе таблица «Статус / Твик / До / После / Ожидалось».
 - `--reapply` — только для `drift`: переприменить возвращённое системой (требует администратора; флаг = явное подтверждение).
+- `--oobe` — контекст первой загрузки (D-039): пользовательские цели `HKCU` переносятся в профиль по умолчанию `HKDU` (`TweakCatalog.ForDefaultUser`); на живой системе не используется. `bareos-run.cmd` добавляет флаг автоматически по `ImageState=IMAGE_STATE_UNDEPLOYABLE`.
 - `plan` и `drift` только читают систему. `apply`, `revert` и `drift --reapply` требуют прав администратора (иначе код 2).
 - `verify` проверяет карточки **и инварианты** (SAFETY §1, D-037); полная проверка инвариантов требует администратора — без прав Secure Boot/TPM/драйверы дают `unknown` (код 1).
 - `report [--run id|latest]` — сохранённый отчёт прогона; `validate` — проверка каталога (CI); `measure`/`proof` — Proof Report (замер до/после, текст и HTML).

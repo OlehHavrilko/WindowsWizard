@@ -4,6 +4,16 @@
 
 ---
 
+## v0.2-dev — ISO-путь (этап v0.3): SupportsISO, OOBE-контекст, профиль по умолчанию (D-039)
+
+- `playbook.conf`: `SupportsISO`, `<ISO><DisableBitLocker>true` (D-003), `<OOBE>` — три `BulletPoint` (Lock/Privacy/Rocket), `<Internet>Request</Internet>`.
+- Все `!task` и динамические действия помечены `iso: false` (injection для твиков не используется, D-023/R-04); `tools/validate.py` проверяет ISO/OOBE-состав и запрещает `iso: true/only` у динамических действий.
+- `bareos --oobe`: цели `HKCU` → `HKDU` (`TweakCatalog.ForDefaultUser`) — профиль по умолчанию для будущих пользователей; `bareos-run.cmd` добавляет флаг на OOBE по `ImageState=IMAGE_STATE_UNDEPLOYABLE`. Тесты: `OobeRedirectTests` (6).
+- Локально проверено: сборка, тесты 194/194 (без 5 средовых ACL), оба валидатора, publish CLI+Toolbox и упаковка `Bare OS-0.2.apbx` + SHA-256; `plan --oobe` показывает цели HKDU.
+- **Не проверено (нужна ВМ):** сборка ISO в AME 0.8.4, установка с носителя, OOBE-прогон S-05/S-17, состав `unattend`, наследование настроек первым профилем (S-14).
+
+---
+
 ## v0.2-dev — Drift Guard (F-05), инварианты (F-07), синхронизация docs
 
 - `bareos drift` (D-036): сверка с манифестом последнего apply — что система вернула после обновления Windows; `drift --reapply` переприменяет только возвращённое (администратор; явный флаг — подтверждение, автоматического переприменения нет). Отчёт `Command=drift`, `Drifted` = `Mismatch` (код 1). Toolbox: вкладка «Дрейф» — проверка, переприменение с подтверждением, инварианты.

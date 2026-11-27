@@ -70,7 +70,7 @@
 | `<DisableBitLocker>true</DisableBitLocker>` | отключает автоматическое шифрование устройства на этапе setup (пишется `unattend` с `PreventDeviceEncryption` и `TCGSecurityActivationDisabled`) |
 | `<DisableHardwareRequirements>true</DisableHardwareRequirements>` | снимает проверку требований setup (TPM/Secure Boot/CPU) |
 
-**Предложение D-003, не принятое решение:** `DisableBitLocker = true` только после подтверждения до v0.3. `DisableHardwareRequirements` — **не** используется (D-004).
+**Решение проекта (D-003, D-039):** `DisableBitLocker = true` реализован в `playbook.conf` (27.11.2026); состав `unattend` проверяется инспекцией результата сборки на ВМ (S-05). `DisableHardwareRequirements` — **не** используется (D-004).
 
 Состав генерируемого `unattend`, включая возможный `BypassNRO`, проверяется инспекцией результата сборки. Зависимость этих записей от `DisableBitLocker` пока не подтверждена ([SOURCES](SOURCES.md)).
 
