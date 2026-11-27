@@ -18,6 +18,8 @@ public static class Program
           --resources <dir> каталог ресурсов для действий file (по умолчанию ресурсы рядом с каталогом: <catalog>/../resources)
           --json            вывод в JSON
           --reapply         (drift) переприменить только возвращённое системой; требует администратора; это и есть подтверждение
+          --oobe            (plan/apply/verify/revert/drift) контекст первой загрузки: пользовательские цели HKCU
+                            переносятся в профиль по умолчанию HKDU (D-039); на живой системе не используется
           --allow-ucpd-disable  (apply/revert) отключить саму защиту UCPD (служба + задача velocity), а не
                             обходить её (D-032); требует перезагрузки, чтобы вступить в силу; по умолчанию выключен
         verify — проверяет карточки и инварианты (SAFETY §1: Secure Boot, TPM, VBS, WSL, Store, Defender, обновления);
@@ -71,6 +73,7 @@ public static class Program
         bool json = false;
         bool allowUcpdDisable = false;
         bool reapply = false;
+        bool oobe = false;
         string runArg = "latest";
         string resourcesDir = "", label = "замер", outFile = "", beforeFile = "", afterFile = "", htmlFile = "";
 
@@ -94,6 +97,7 @@ public static class Program
                 case "--html": if (!TryNext(args, ref i, out htmlFile!)) return Fail("--html требует значение"); break;
                 case "--allow-ucpd-disable": allowUcpdDisable = true; break;
                 case "--reapply": reapply = true; break;
+                case "--oobe": oobe = true; break;
                 default: return Fail($"Неизвестный аргумент: {args[i]}\n{Usage}");
             }
         }
@@ -135,6 +139,12 @@ public static class Program
         {
             Console.WriteLine($"OK: карточек {tweaks.Count}, действий {tweaks.Sum(t => t.Actions.Count)}");
             return 0;
+        }
+        if (oobe)
+        {
+            // OOBE (D-039): профиля владельца ещё нет — пользовательские цели пишутся в профиль по умолчанию.
+            tweaks = TweakCatalog.ForDefaultUser(tweaks);
+            Console.Error.WriteLine("--oobe: пользовательские цели HKCU перенесены в профиль по умолчанию HKDU (D-039).");
         }
         if (command == "drift")
         {

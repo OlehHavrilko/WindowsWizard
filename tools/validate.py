@@ -39,6 +39,31 @@ for f in (root / "Configuration").rglob("*.yml"):
 png = root / "playbook.png"
 if not png.exists(): err("нет playbook.png")
 elif png.read_bytes()[16:24] != b"\x00\x00\x01\x00\x00\x00\x01\x00": err("playbook.png должен быть 256x256")
+
+# ISO-путь (D-039): SupportsISO требует ISO/OOBE по D-003 и PLAYBOOK-CONF §4;
+# динамические действия не должны попадать в injection (R-04) и обязаны быть явно iso: false.
+if t.findtext("SupportsISO", "").strip().lower() == "true":
+    iso = t.find("ISO")
+    if iso is None or iso.findtext("DisableBitLocker", "").strip().lower() != "true":
+        err("SupportsISO: нужен <ISO><DisableBitLocker>true</DisableBitLocker> (D-003)")
+    oobe = t.find("OOBE")
+    if oobe is None:
+        err("SupportsISO: нужен <OOBE> с тремя BulletPoint")
+    else:
+        bps = oobe.findall("./BulletPoints/BulletPoint")
+        if len(bps) != 3: err("OOBE: BulletPoint должно быть ровно три")
+        if sorted(b.findtext("Icon", "") for b in bps) != ["Lock", "Privacy", "Rocket"]:
+            err("OOBE: иконки BulletPoint — Lock, Privacy, Rocket")
+        if oobe.findtext("Internet", "").strip() not in ("Request", "Force"):
+            err("OOBE: <Internet> должен быть Request или Force")
+    dyn = ("!cmd", "!run", "!powerShell", "!appx", "!scheduledTask", "!taskKill", "!systemPackage")
+    for f in (root / "Configuration").rglob("*.yml"):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if not any(d in line for d in dyn): continue
+            if re.search(r"iso:\s*(true|only)", line):
+                err(f"{f.name}: динамическое действие с iso: true/only ломает injection (R-04)")
+            elif not re.search(r"iso:\s*false", line):
+                err(f"{f.name}: динамическое действие должно быть явно iso: false (D-039)")
 txt = " ".join(p.read_text(encoding="utf-8", errors="ignore") for p in root.rglob("*") if p.suffix in (".yml", ".conf"))
 for bad in ("Windows Defender", "WinDefend", "Hyper-V", "LxssManager"):
     if bad in txt and "не затрагиваются" not in txt: err(f"запрещённая тема: {bad}")

@@ -58,6 +58,17 @@ public static class TweakCatalog
         return list;
     }
 
+    /// <summary>OOBE-контекст (D-039): профиля будущего владельца ещё нет, поэтому пользовательские цели HKCU
+    /// переносятся в профиль по умолчанию HKDU — его наследуют все новые профили. HKLM и прочие действия не меняются.
+    /// Чистая функция: применяется к загруженному каталогу до plan/apply/verify/revert/drift.</summary>
+    public static IReadOnlyList<Tweak> ForDefaultUser(IReadOnlyList<Tweak> tweaks) =>
+        tweaks.Select(t => t with
+        {
+            Actions = t.Actions.Select(a => a.Registry is { } r && r.Path.StartsWith("HKCU\\", StringComparison.OrdinalIgnoreCase)
+                ? a with { Registry = r with { Path = "HKDU\\" + r.Path["HKCU\\".Length..] } }
+                : a).ToList()
+        }).ToList();
+
     private static readonly IDeserializer Yaml = new DeserializerBuilder()
         .WithNamingConvention(CamelCaseNamingConvention.Instance)
         .Build();
