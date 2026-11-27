@@ -11,6 +11,9 @@ tests/artifacts/
 *.etl
 *.csv.tmp
 
+# Локальные инструкции агента
+AGENTS.local.md
+
 # Мусор ОС и редакторов
 Thumbs.db
 desktop.ini
