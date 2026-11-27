@@ -32,12 +32,12 @@
 ### `tools/package.py` — упаковщик
 
 1. Проверяет результат валидатора.
-2. Собирает архив формата 7z из **содержимого** `Playbook/` (не из папки целиком).
-3. Имя: `WindowsWizard-<версия>.apbx`.
+2. Собирает **ZIP** (ZipCrypto, deflate) из **содержимого** `Playbook/` (не из папки целиком), плюс `bareos.exe`, `BareOS-Toolbox.exe` (`--toolbox`) и `catalog/` в `Executables/`.
+3. Имя: `Bare OS-<версия>.apbx`.
 4. Считает SHA-256 архива, пишет рядом файл контрольной суммы.
 5. Кладёт в `releases/`.
 
-Требования к совместимости: архив обязан открываться AME, поэтому расширение `.apbx`, формат 7z и пароль `malte` — не косметика, а часть формата.
+Требования к совместимости: архив обязан открываться AME, поэтому расширение `.apbx`, ZIP с шифрованием ZipCrypto и пароль `malte` — не косметика, а часть формата. Формат взят у рабочего эталона (AtlasOS: `7z a -tzip -mx1 -pmalte`). Архив 7z AME Beta 0.8.4 в GUI не открыл («Invalid archive … wrong password?»), хотя документация AME говорит про 7z.
 
 ## 3. Версионирование
 
@@ -67,8 +67,8 @@
 
 | Файл | Назначение |
 |---|---|
-| `WindowsWizard-<версия>.apbx` | playbook для AME Wizard |
-| `WindowsWizard-<версия>.apbx.sha256` | контрольная сумма |
+| `Bare OS-<версия>.apbx` | playbook для AME Wizard |
+| `Bare OS-<версия>.apbx.sha256` | контрольная сумма |
 | `REPORT-<версия>.html` | отчёт тестового прогона |
 | `REVERT.md` (копия) | как откатывать: чтобы инструкция была рядом с файлом |
 
@@ -95,3 +95,16 @@
 1. Отозвать файл и контрольную сумму со страницы.
 2. Выпустить версию с исправлением; не перезаписывать архив под тем же номером.
 3. Запись в `CHANGELOG` с описанием дефекта и списком затронутых сборок.
+
+## 7. Запуск через AME CLI (проверено на ВМ, сборка 26300.9974)
+
+`TrustedUninstaller.CLI.exe` 0.8.4 из cmd от администратора, плейбук должен быть распакован (`unzip -P malte` или 7-Zip, пароль `malte`):
+
+```
+TrustedUninstaller.CLI.exe "<папка плейбука>" default
+```
+
+- Второй аргумент (список опций) обязателен: без него CLI падает на разборе `String[]`.
+- В плейбуке должен быть `options.txt` (пустой): без него CLI падает с `NullReferenceException`, пока в `playbook.conf` нет `FeaturePages`.
+- CLI проверяет только `Internet`, `UCPDDisabled` и `Defender*`; `NoPendingUpdates` игнорирует (живой AME Wizard проверяет).
+- Результат: `Playbook completed successfully`, затем `bareos verify` — 16/16 `Verified`, повторный apply — 16 `AlreadyApplied`, `revert` возвращает исходное состояние. Живой AME Wizard (GUI) не проверялся.
