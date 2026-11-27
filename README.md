@@ -3,7 +3,7 @@
 Продукт называется Bare OS ([DECISIONS](docs/DECISIONS.md) D-029); репозиторий — WindowsWizard.
 
 **Версия:** 0.2 (`Bare OS-0.2.apbx`).
-**Что внутри:** .NET-движок `bareos` (команды `plan`, `apply`, `verify`, `revert`, `measure`, `proof`), каталог из 76 карточек, плейбук-обёртка для AME Wizard и Toolbox (WPF).
+**Что внутри:** .NET-движок `bareos` (команды `plan`, `apply`, `verify`, `revert`, `drift`, `measure`, `proof`), каталог из 76 карточек, плейбук-обёртка для AME Wizard и Toolbox (WPF). После обновления Windows `bareos drift` показывает, что система вернула, и переприменяет только это (`drift --reapply`).
 **Проверено:** полный прогон на ВМ (Windows 11 26H2, сборка 26300) 18.11.2026 — apply 143 действия, verify 187/187, откат работает. Proof Report: −710 МБ в `WindowsApps`, процессов 159 → 155, служб с автозапуском 73 → 71.
 **Репозиторий:** <https://github.com/OlehHavrilko/WindowsWizard> — public, ветка `main`.
 

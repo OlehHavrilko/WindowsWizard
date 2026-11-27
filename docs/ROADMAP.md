@@ -126,6 +126,13 @@ v0.0 → v0.1 → v0.2 → v0.3 → v0.4 → v0.5 → v1.0
 
 ## Ближайший шаг
 
-Репозиторий: <https://github.com/OlehHavrilko/WindowsWizard> (public, `main`), локальная копия — `D:\Projects\codex\winoptimizer`. PR и merge Claude выполняет сам ([DECISIONS](DECISIONS.md) D-026). D-002 и D-003 подтверждены, название — Bare OS (D-025).
+Репозиторий: <https://github.com/OlehHavrilko/WindowsWizard> (public, `main`), локальная копия — `D:\Projects\codex\winoptimizer`. PR и merge Claude выполняет сам ([DECISIONS](DECISIONS.md) D-026). Название — Bare OS (D-029).
 
-Следующее: v0.1 — каркас движка (`src/`, формат карточки, обработчики `registry` / `service` / `task`, CI).
+v0.1 и v0.2 реализованы; полный прогон на ВМ 18.11.2026 (apply 143 действия, verify 187/187, откат работает; TEST-MATRIX §7). Drift Guard (F-05) и автопроверка инвариантов (F-07) реализованы 27.11.2026 (D-036, D-037) — нужен контрольный прогон на ВМ.
+
+Следующее, по порядку:
+1. Закрыть v0.2: прогон 18 карточек `proposed` на ВМ (`verified` или отклонение), проверка `--allow-ucpd-disable` после перезагрузки (D-032), фиксация S-02/S-04/S-12/S-13 и прогона с drift/инвариантами в TEST-MATRIX.
+2. v0.3 — ISO-путь (S-05, S-17).
+3. v0.4 — FeaturePages и профили; Toolbox T-v0.2 (драйверы) — отдельной линией.
+
+Открытые вопросы: Q-07 (`SupportedBuilds`), Q-03, Q-04, Q-05.

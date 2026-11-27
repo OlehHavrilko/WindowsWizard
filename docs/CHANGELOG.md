@@ -4,6 +4,17 @@
 
 ---
 
+## v0.2-dev — Drift Guard (F-05), инварианты (F-07), синхронизация docs
+
+- `bareos drift` (D-036): сверка с манифестом последнего apply — что система вернула после обновления Windows; `drift --reapply` переприменяет только возвращённое (администратор; явный флаг — подтверждение, автоматического переприменения нет). Отчёт `Command=drift`, `Drifted` = `Mismatch` (код 1). Toolbox: вкладка «Дрейф» — проверка, переприменение с подтверждением, инварианты.
+- Инварианты в движке (D-037): `IInvariantsProbe`/`InvariantsProbe` — Secure Boot, TPM, VBS/HVCI, HvHost, LxssManager, VirtualMachinePlatform, Store, Xbox-стек, WinDefend, wuauserv, Docker, число драйверов (pnputil). Apply снимает их в baseline до первой записи (сбой зонда = стоп preflight); CLI verify сравнивает автоматически: изменилось — `Mismatch`, не было до прогона — n/a, не прочитано — `Unknown` (блокирует приёмку). Полная проверка требует администратора.
+- `IRunStore` расширен: `LoadReport`/`LoadLatestReport`/`LoadReports`; `Baseline.Invariants` (старые baseline читаются, дают `Unknown` при verify). Тесты: `DriftTests` (11), `InvariantTests` (13).
+- `playbook.conf` (D-038): добавлен `NoAntivirus` (PLAYBOOK-CONF §3, S-07); `Details` — 76 карточек и drift. `SupportedBuilds` остаётся `26300` до регресс-прогонов 24H2/25H2 — открытый вопрос Q-07.
+- docs: ROADMAP «Ближайший шаг» и TEST-MATRIX приведены к факту; прогон 18.11.2026 зафиксирован в TEST-MATRIX §7 по форме §4; ENGINE/ARCHITECTURE/VERIFICATION/README/DIFFERENTIATORS/TOOLBOX обновлены под фактические команды и стек.
+- Локальная проверка 27.11.2026: сборка зелёная, тесты 207/212; 5 сбоев (StoreTests/AuditRegressionTests/ReportStoreTests, ACL) — средовые: воспроизведены на чистом HEAD без прав администратора, в CI (elevated) проходят. .NET 10 SDK установлен локально в `%LOCALAPPDATA%\BareOS-dotnet` (система не изменялась).
+
+---
+
 ## v0.2-dev — карточки из разбора AtlasOS и ReviOS
 
 - 17 карточек (подробно — `docs/SOURCES.md`): реклама и навязчивые экраны (`consumer.content-delivery`, `shell.nags-off`, `consumer.upsell-block`), приватность (`privacy.user-tracking`, `privacy.setting-sync`, `privacy.device-reporting`), без пробуждений и автоперезагрузки (`system.no-wake-reboot`), отзывчивость (`perf.shell-delays`, `perf.explorer-folder-type`, `perf.search-power-modes`, `input.mouse-accel-off`), безопасность (`security.remote-assistance`, `security.autorun-off`, `security.lan-hardening`, `shell.file-extensions`), `appx.no-archiving`, `task.sleep-study`.
